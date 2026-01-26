@@ -1,1 +1,7 @@
 .DS_Store
+
+# Data pipeline working files
+data/*.zip
+data/*.csv
+data/*.txt
+data/*.pdf
