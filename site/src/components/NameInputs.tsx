@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { NameInput } from './NameInput';
 
+function toTitleCase(str: string): string {
+  return str.charAt(0).toUpperCase() + str.slice(1).toLowerCase();
+}
+
 interface NameInputsProps {
   initialNames: string[];
   onSearch: (names: string[]) => void;
@@ -34,8 +38,12 @@ export function NameInputs({ initialNames, onSearch }: NameInputsProps) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const validNames = names.filter((n) => n.trim().length > 0);
+    const validNames = names
+      .filter((n) => n.trim().length > 0)
+      .map(toTitleCase);
     if (validNames.length > 0) {
+      // Update local state with Title Cased names
+      setNames(validNames);
       // Update URL
       const url = new URL(window.location.href);
       url.searchParams.set('names', validNames.join(','));

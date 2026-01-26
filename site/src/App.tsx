@@ -8,6 +8,10 @@ import { useMultiNameData } from './hooks/useMultiNameData';
 import { calculateInsights } from './hooks/useNameInsights';
 import type { MultiNameChartDataPoint, NameInsights } from './types';
 
+function toTitleCase(str: string): string {
+  return str.charAt(0).toUpperCase() + str.slice(1).toLowerCase();
+}
+
 function parseNamesFromUrl(): string[] {
   const params = new URLSearchParams(window.location.search);
   // Support both ?names=a,b,c and legacy ?name=a
@@ -78,7 +82,7 @@ function App() {
           if (!yearMap.has(year)) {
             yearMap.set(year, { year });
           }
-          yearMap.get(year)![name] = count;
+          yearMap.get(year)![toTitleCase(name)] = count;
         });
       });
     }
@@ -89,7 +93,7 @@ function App() {
     };
   }, [data]);
 
-  const validNames = names.filter((n) => data.has(n));
+  const validNames = names.filter((n) => data.has(n)).map(toTitleCase);
 
   return (
     <div className="min-h-screen bg-gray-50">

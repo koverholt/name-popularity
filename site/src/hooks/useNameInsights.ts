@@ -1,5 +1,9 @@
 import type { NameData, NameInsights } from '../types';
 
+function toTitleCase(str: string): string {
+  return str.charAt(0).toUpperCase() + str.slice(1).toLowerCase();
+}
+
 export function calculateInsights(data: NameData): NameInsights {
   // Calculate weighted average birth year for age estimate
   let totalWeightedYear = 0;
@@ -48,7 +52,7 @@ export function calculateInsights(data: NameData): NameInsights {
   });
 
   return {
-    name: data.input_name,
+    name: toTitleCase(data.input_name),
     totalCount: data.formatted_name_sum,
     topYear: data.top_year,
     ageEstimate,
