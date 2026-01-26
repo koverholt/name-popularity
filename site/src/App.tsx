@@ -1,90 +1,139 @@
-import { useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { Header } from './components/Header';
-import { SearchForm } from './components/SearchForm';
-import { StatsCard } from './components/StatsCard';
+import { NameInputs } from './components/NameInputs';
+import { InsightsPanel } from './components/InsightsPanel';
 import { Chart } from './components/Chart';
-import { useNameData } from './hooks/useNameData';
-import type { ChartDataPoint } from './types';
+import { InsightsSkeleton, ChartSkeleton } from './components/LoadingSkeleton';
+import { useMultiNameData } from './hooks/useMultiNameData';
+import { calculateInsights } from './hooks/useNameInsights';
+import type { MultiNameChartDataPoint, NameInsights } from './types';
+
+function parseNamesFromUrl(): string[] {
+  const params = new URLSearchParams(window.location.search);
+  // Support both ?names=a,b,c and legacy ?name=a
+  const namesParam = params.get('names');
+  if (namesParam) {
+    return namesParam.split(',').map((n) => n.trim()).filter((n) => n.length > 0);
+  }
+  const nameParam = params.get('name');
+  if (nameParam) {
+    return [nameParam.trim()];
+  }
+  return ['Kristopher'];
+}
 
 function App() {
-  const params = new URLSearchParams(window.location.search);
-  const name = params.get('name') || 'Kristopher';
+  const [names, setNames] = useState<string[]>(parseNamesFromUrl);
 
-  const { data, loading, error } = useNameData(name);
+  const { data, loading, errors } = useMultiNameData(names);
 
-  const chartData = useMemo<ChartDataPoint[]>(() => {
-    if (!data) return [];
-
-    const yearMap = new Map<number, ChartDataPoint>();
-
-    data.male_year.forEach((year, i) => {
-      yearMap.set(year, {
-        year,
-        male: data.male_count[i],
-        female: 0,
-      });
-    });
-
-    data.female_year.forEach((year, i) => {
-      const existing = yearMap.get(year);
-      if (existing) {
-        existing.female = data.female_count[i];
-      } else {
-        yearMap.set(year, {
-          year,
-          male: 0,
-          female: data.female_count[i],
-        });
+  const insights = useMemo<NameInsights[]>(() => {
+    const result: NameInsights[] = [];
+    names.forEach((name) => {
+      const nameData = data.get(name);
+      if (nameData) {
+        result.push(calculateInsights(nameData));
       }
     });
+    return result;
+  }, [data, names]);
 
-    return Array.from(yearMap.values()).sort((a, b) => a.year - b.year);
+  const { chartData, showGenderSplit } = useMemo(() => {
+    if (data.size === 0) return { chartData: [], showGenderSplit: false };
+
+    const yearMap = new Map<number, MultiNameChartDataPoint>();
+    const isSingleName = data.size === 1;
+
+    if (isSingleName) {
+      // Single name: show male/female split
+      const [name, nameData] = [...data.entries()][0];
+
+      nameData.male_year.forEach((year, i) => {
+        if (!yearMap.has(year)) {
+          yearMap.set(year, { year });
+        }
+        yearMap.get(year)!.male = nameData.male_count[i];
+      });
+
+      nameData.female_year.forEach((year, i) => {
+        if (!yearMap.has(year)) {
+          yearMap.set(year, { year });
+        }
+        yearMap.get(year)!.female = nameData.female_count[i];
+      });
+    } else {
+      // Multiple names: show totals per name
+      data.forEach((nameData, name) => {
+        const yearTotals = new Map<number, number>();
+
+        nameData.male_year.forEach((year, i) => {
+          yearTotals.set(year, (yearTotals.get(year) || 0) + nameData.male_count[i]);
+        });
+
+        nameData.female_year.forEach((year, i) => {
+          yearTotals.set(year, (yearTotals.get(year) || 0) + nameData.female_count[i]);
+        });
+
+        yearTotals.forEach((count, year) => {
+          if (!yearMap.has(year)) {
+            yearMap.set(year, { year });
+          }
+          yearMap.get(year)![name] = count;
+        });
+      });
+    }
+
+    return {
+      chartData: Array.from(yearMap.values()).sort((a, b) => a.year - b.year),
+      showGenderSplit: isSingleName,
+    };
   }, [data]);
+
+  const validNames = names.filter((n) => data.has(n));
 
   return (
     <div className="min-h-screen bg-gray-50">
       <Header />
 
-      {loading && (
-        <div className="p-8">
-          <div className="w-full h-2 bg-gray-200 rounded overflow-hidden">
-            <div className="h-full bg-slate-600 animate-pulse w-full"></div>
+      <section className="p-4 md:p-8">
+        <div className="max-w-6xl mx-auto">
+          {/* Search and Insights - stacks on mobile */}
+          <div className="flex flex-col md:flex-row gap-6 mb-6">
+            <div className="md:w-1/3">
+              <NameInputs initialNames={names} onSearch={setNames} />
+            </div>
+
+            <div className="md:w-2/3">
+              {loading && <InsightsSkeleton />}
+
+              {!loading && insights.length > 0 && (
+                <InsightsPanel insights={insights} />
+              )}
+
+              {!loading && insights.length === 0 && errors.length === 0 && (
+                <div className="bg-white border border-gray-200 rounded-lg p-6 text-center text-gray-500">
+                  <p className="text-lg">Enter a name to see its popularity over time</p>
+                  <p className="text-sm mt-1">Try names like Jennifer, Michael, or Emma</p>
+                </div>
+              )}
+
+              {!loading && errors.length > 0 && (
+                <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mt-4">
+                  <p className="text-yellow-800">
+                    No data found for: {errors.join(', ')}
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
+
+          {/* Chart */}
+          {loading && <ChartSkeleton />}
+          {!loading && chartData.length > 0 && validNames.length > 0 && (
+            <Chart data={chartData} names={validNames} showGenderSplit={showGenderSplit} />
+          )}
         </div>
-      )}
-
-      {error && (
-        <section className="p-8">
-          <div className="max-w-6xl mx-auto">
-            <div className="grid md:grid-cols-2 gap-8 items-center">
-              <SearchForm defaultValue={name} />
-              <div className="bg-white border border-gray-200 rounded-lg p-6 text-center">
-                <p className="text-xl text-gray-600">
-                  No data found for "<em>{name}</em>"
-                </p>
-                <p className="text-gray-500 mt-2">Try searching for another name</p>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {data && !loading && (
-        <section className="p-8">
-          <div className="max-w-6xl mx-auto">
-            <div className="grid md:grid-cols-2 gap-8 items-center mb-8">
-              <SearchForm defaultValue={data.input_name} />
-              <StatsCard
-                name={data.input_name}
-                totalCount={data.formatted_name_sum}
-                topYear={data.top_year}
-              />
-            </div>
-
-            <Chart data={chartData} />
-          </div>
-        </section>
-      )}
+      </section>
     </div>
   );
 }

@@ -13,3 +13,16 @@ export interface ChartDataPoint {
   male: number;
   female: number;
 }
+
+export interface MultiNameChartDataPoint {
+  year: number;
+  [name: string]: number;
+}
+
+export interface NameInsights {
+  name: string;
+  totalCount: string;
+  topYear: number;
+  ageEstimate: string;
+  peakDecade: string;
+}
