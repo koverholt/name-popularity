@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Header } from './components/Header';
 import { NameInputs } from './components/NameInputs';
 import { InsightsPanel } from './components/InsightsPanel';
@@ -28,6 +28,15 @@ function parseNamesFromUrl(): string[] {
 
 function App() {
   const [names, setNames] = useState<string[]>(parseNamesFromUrl);
+
+  // Handle browser back/forward navigation
+  useEffect(() => {
+    const handlePopState = () => {
+      setNames(parseNamesFromUrl());
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   const { data, loading, errors } = useMultiNameData(names);
 

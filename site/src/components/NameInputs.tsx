@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { NameInput } from './NameInput';
 
 function toTitleCase(str: string): string {
@@ -16,6 +16,11 @@ export function NameInputs({ initialNames, onSearch }: NameInputsProps) {
   const [names, setNames] = useState<string[]>(
     initialNames.length > 0 ? initialNames : ['']
   );
+
+  // Sync with initialNames when it changes (e.g., browser back/forward)
+  useEffect(() => {
+    setNames(initialNames.length > 0 ? initialNames : ['']);
+  }, [initialNames]);
 
   const updateName = (index: number, value: string) => {
     const newNames = [...names];
