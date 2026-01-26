@@ -1,0 +1,15 @@
+export interface NameData {
+  input_name: string;
+  formatted_name_sum: string;
+  top_year: number;
+  female_count: number[];
+  female_year: number[];
+  male_count: number[];
+  male_year: number[];
+}
+
+export interface ChartDataPoint {
+  year: number;
+  male: number;
+  female: number;
+}
