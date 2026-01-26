@@ -46,7 +46,7 @@ function App() {
 
     if (isSingleName) {
       // Single name: show male/female split
-      const [name, nameData] = [...data.entries()][0];
+      const [, nameData] = [...data.entries()][0];
 
       nameData.male_year.forEach((year, i) => {
         if (!yearMap.has(year)) {

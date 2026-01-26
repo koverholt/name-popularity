@@ -1,9 +1,6 @@
 import type { NameData, NameInsights } from '../types';
 
 export function calculateInsights(data: NameData): NameInsights {
-  const allYears = [...data.male_year, ...data.female_year];
-  const allCounts = [...data.male_count, ...data.female_count];
-
   // Calculate weighted average birth year for age estimate
   let totalWeightedYear = 0;
   let totalCount = 0;
