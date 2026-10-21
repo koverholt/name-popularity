@@ -17,28 +17,8 @@ export function NameInputs({ initialNames, onSearch }: NameInputsProps) {
     initialNames.length > 0 ? initialNames : ['']
   );
 
-  const updateName = (index: number, value: string) => {
-    const newNames = [...names];
-    newNames[index] = value;
-    setNames(newNames);
-  };
-
-  const addName = () => {
-    if (names.length < MAX_NAMES) {
-      setNames([...names, '']);
-    }
-  };
-
-  const removeName = (index: number) => {
-    if (names.length > 1) {
-      const newNames = names.filter((_, i) => i !== index);
-      setNames(newNames);
-    }
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const validNames = names
+  const commitSearch = (candidateNames: string[]) => {
+    const validNames = candidateNames
       .filter((n) => n.trim().length > 0)
       .map((n) => toTitleCase(n.trim()));
     if (validNames.length > 0) {
@@ -51,6 +31,37 @@ export function NameInputs({ initialNames, onSearch }: NameInputsProps) {
     }
   };
 
+  const updateName = (index: number, value: string) => {
+    const newNames = [...names];
+    newNames[index] = value;
+    setNames(newNames);
+  };
+
+  const selectSuggestionAt = (index: number, selectedName: string) => {
+    const newNames = [...names];
+    newNames[index] = selectedName;
+    commitSearch(newNames);
+  };
+
+  const addName = () => {
+    if (names.length < MAX_NAMES) {
+      setNames([...names, '']);
+    }
+  };
+
+  const removeName = (index: number) => {
+    if (names.length > 1) {
+      const newNames = names.filter((_, i) => i !== index);
+      setNames(newNames);
+      commitSearch(newNames);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    commitSearch(names);
+  };
+
   return (
     <form onSubmit={handleSubmit} className="space-y-3">
       <div className="space-y-2">
@@ -59,6 +70,7 @@ export function NameInputs({ initialNames, onSearch }: NameInputsProps) {
             key={index}
             value={name}
             onChange={(value) => updateName(index, value)}
+            onSelectSuggestion={(selected) => selectSuggestionAt(index, selected)}
             onRemove={() => removeName(index)}
             showRemove={names.length > 1}
             placeholder={index === 0 ? 'Enter a name' : 'Compare with...'}

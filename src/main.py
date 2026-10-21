@@ -1,3 +1,4 @@
+import bisect
 import csv
 import io
 import os
@@ -7,7 +8,7 @@ import time
 from collections import defaultdict
 
 import requests
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 DATA_URL = "https://storage.googleapis.com/name-popularity/data.csv"
@@ -16,6 +17,8 @@ ETAG_CHECK_INTERVAL_SECONDS = 3600
 
 _db_lock = threading.Lock()
 _last_etag_check = 0.0
+_sorted_totals: list[tuple[str, str, int]] = []
+_sorted_keys: list[str] = []
 
 app = FastAPI()
 
@@ -50,6 +53,18 @@ def _get_stored_etag(db_path: str) -> str:
         return ""
 
 
+def _load_suggest_index(db_path: str):
+    global _sorted_totals, _sorted_keys
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    cur = conn.cursor()
+    rows = cur.execute(
+        "SELECT name_lower, name, total FROM name_totals ORDER BY name_lower ASC"
+    ).fetchall()
+    conn.close()
+    _sorted_totals = [(r[0], r[1], int(r[2])) for r in rows]
+    _sorted_keys = [r[0] for r in _sorted_totals]
+
+
 def build_db(db_path: str = DB_PATH):
     os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
     tmp_path = f"{db_path}.tmp"
@@ -77,10 +92,20 @@ def build_db(db_path: str = DB_PATH):
         ),
     )
     cur.execute("CREATE INDEX idx_name ON names(name)")
+    cur.execute(
+        "CREATE TABLE name_totals ("
+        "name TEXT PRIMARY KEY, name_lower TEXT, total INTEGER)"
+    )
+    cur.execute(
+        "INSERT INTO name_totals "
+        "SELECT name, LOWER(name), SUM(birthcount) FROM names GROUP BY name"
+    )
+    cur.execute("CREATE INDEX idx_name_lower ON name_totals(name_lower)")
     conn.commit()
     conn.close()
 
     os.replace(tmp_path, db_path)
+    _load_suggest_index(db_path)
 
 
 def ensure_db(force: bool = False):
@@ -94,6 +119,15 @@ def ensure_db(force: bool = False):
                 _last_etag_check = now
         return
 
+    if not _sorted_keys:
+        with _db_lock:
+            if not _sorted_keys:
+                try:
+                    _load_suggest_index(DB_PATH)
+                except sqlite3.Error:
+                    build_db(DB_PATH)
+                _last_etag_check = now
+
     if (now - _last_etag_check) >= ETAG_CHECK_INTERVAL_SECONDS:
         _last_etag_check = now
         remote_etag = _get_remote_etag()
@@ -101,6 +135,21 @@ def ensure_db(force: bool = False):
         if remote_etag and stored_etag and remote_etag != stored_etag:
             with _db_lock:
                 build_db(DB_PATH)
+
+
+def suggest_names(query: str, limit: int = 8):
+    ensure_db()
+    q = (query or "").strip().lower()
+    if not q or not _sorted_keys:
+        return []
+
+    lo = bisect.bisect_left(_sorted_keys, q)
+    hi_prefix = q[:-1] + chr(ord(q[-1]) + 1)
+    hi = bisect.bisect_left(_sorted_keys, hi_prefix, lo)
+
+    matches = _sorted_totals[lo:hi]
+    matches.sort(key=lambda item: (len(q) >= 3 and item[0] == q, item[2]), reverse=True)
+    return [{"name": item[1], "total": item[2]} for item in matches[:limit]]
 
 
 def get_name_info(input_name: str):
@@ -145,6 +194,14 @@ def get_name_info(input_name: str):
         "female_year": female_year,
         "female_count": female_count,
     }
+
+
+@app.get("/suggest")
+async def get_suggestions(
+    q: str = Query("", max_length=50),
+    limit: int = Query(8, ge=1, le=25),
+):
+    return {"suggestions": suggest_names(q, limit)}
 
 
 @app.post("/")

@@ -1,13 +1,14 @@
 """
-Prepare SSA baby names data and upload to Google Cloud Storage.
+Prepare SSA baby names data, upload to Google Cloud Storage, and trigger Cloud Build.
 
 Usage (from your local machine):
   python data/prepare.py
 
-If data/names.zip is not already present, the script attempts to download it
-from https://www.ssa.gov/oact/babynames/names.zip, extracts all yobYYYY.txt
-files, builds data/output.csv, uploads it to gs://name-popularity/data.csv,
-and cleans up the extracted working files.
+If data/names.zip is not already present, the script downloads it from
+https://www.ssa.gov/oact/babynames/names.zip, extracts all yobYYYY.txt files,
+builds data/output.csv, uploads it to gs://name-popularity/data.csv, cleans up
+the extracted working files, and triggers the Cloud Build pipeline in us-central1
+to bake the updated SQLite index into the production Cloud Run container image.
 """
 
 import csv
@@ -22,6 +23,7 @@ ZIP_FILE = os.path.join(SCRIPT_DIR, "names.zip")
 OUTPUT_FILE = os.path.join(SCRIPT_DIR, "output.csv")
 SSA_URL = "https://www.ssa.gov/oact/babynames/names.zip"
 GCS_BUCKET = "gs://name-popularity/data.csv"
+GCP_PROJECT = "koverholt-apps-304316"
 
 
 def ensure_zip():
@@ -87,7 +89,7 @@ def main():
 
     print(f"Uploading to {GCS_BUCKET}...")
     subprocess.run(
-        ["gcloud", "storage", "cp", OUTPUT_FILE, GCS_BUCKET, "--project=koverholt-apps-304316"],
+        ["gcloud", "storage", "cp", OUTPUT_FILE, GCS_BUCKET, f"--project={GCP_PROJECT}"],
         check=True,
     )
 
@@ -97,7 +99,21 @@ def main():
     if os.path.exists(pdf_path):
         os.remove(pdf_path)
 
-    print("Done! The Cloud Run service will automatically detect the new GCS ETag.")
+    print("Triggering Cloud Build (name-popularity in us-central1) to bake new SQLite index...")
+    subprocess.run(
+        [
+            "gcloud",
+            "builds",
+            "triggers",
+            "run",
+            "name-popularity",
+            "--region=us-central1",
+            "--branch=main",
+            f"--project={GCP_PROJECT}",
+        ],
+        check=True,
+    )
+    print("Done! Cloud Build is now building and deploying the updated container image.")
 
 
 if __name__ == "__main__":
