@@ -113,7 +113,7 @@ function App() {
           {/* Search and Insights - stacks on mobile */}
           <div className="flex flex-col md:flex-row gap-6 mb-6">
             <div className="md:w-1/3">
-              <NameInputs initialNames={names} onSearch={setNames} />
+              <NameInputs key={names.join(',')} initialNames={names} onSearch={setNames} />
             </div>
 
             <div className="md:w-2/3">

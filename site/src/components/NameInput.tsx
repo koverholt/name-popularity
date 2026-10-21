@@ -18,16 +18,11 @@ export function NameInput({
   placeholder = 'Enter a name',
   autoFocus = false,
 }: NameInputProps) {
-  const [inputValue, setInputValue] = useState(value);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setInputValue(value);
-  }, [value]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -41,7 +36,7 @@ export function NameInput({
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newValue = e.target.value;
-    setInputValue(newValue);
+    onChange(newValue);
     setSelectedIndex(-1);
 
     if (newValue.length >= 1) {
@@ -55,7 +50,6 @@ export function NameInput({
   };
 
   const selectSuggestion = (name: string) => {
-    setInputValue(name);
     onChange(name);
     setSuggestions([]);
     setShowSuggestions(false);
@@ -63,11 +57,6 @@ export function NameInput({
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!showSuggestions) {
-      if (e.key === 'Enter') {
-        // Update value before form submits
-        onChange(inputValue);
-        // Don't prevent default - let form submit naturally
-      }
       return;
     }
 
@@ -81,11 +70,10 @@ export function NameInput({
         setSelectedIndex((prev) => Math.max(prev - 1, -1));
         break;
       case 'Enter':
-        e.preventDefault();
         if (selectedIndex >= 0 && suggestions[selectedIndex]) {
+          e.preventDefault();
           selectSuggestion(suggestions[selectedIndex]);
         } else {
-          onChange(inputValue);
           setShowSuggestions(false);
         }
         break;
@@ -101,7 +89,7 @@ export function NameInput({
         <input
           ref={inputRef}
           type="text"
-          value={inputValue}
+          value={value}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
           onFocus={() => {

@@ -19,35 +19,51 @@ async function fetchName(name: string): Promise<NameData | null> {
 
 export function useMultiNameData(names: string[]) {
   const [data, setData] = useState<Map<string, NameData>>(new Map());
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(names.length > 0);
   const [errors, setErrors] = useState<string[]>([]);
 
+  const namesKey = names.join(',');
+
   useEffect(() => {
-    if (names.length === 0) {
-      setLoading(false);
-      return;
-    }
+    let cancelled = false;
+    const currentNames = namesKey ? namesKey.split(',') : [];
 
-    setLoading(true);
-    setErrors([]);
+    async function load() {
+      if (currentNames.length === 0) {
+        setData(new Map());
+        setErrors([]);
+        setLoading(false);
+        return;
+      }
 
-    Promise.all(names.map(fetchName)).then((results) => {
+      setLoading(true);
+      setErrors([]);
+
+      const results = await Promise.all(currentNames.map(fetchName));
+      if (cancelled) return;
+
       const newData = new Map<string, NameData>();
       const newErrors: string[] = [];
 
       results.forEach((result, i) => {
-        if (result) {
-          newData.set(names[i], result);
+        if (result && (result.male_year.length > 0 || result.female_year.length > 0)) {
+          newData.set(currentNames[i], result);
         } else {
-          newErrors.push(names[i]);
+          newErrors.push(currentNames[i]);
         }
       });
 
       setData(newData);
       setErrors(newErrors);
       setLoading(false);
-    });
-  }, [names.join(',')]);
+    }
+
+    load();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [namesKey]);
 
   return { data, loading, errors };
 }

@@ -1,8 +1,21 @@
-import pandas as pd
-from fastapi import FastAPI, Request
+import csv
+import io
+import os
+import sqlite3
+import threading
+import time
+from collections import defaultdict
+
+import requests
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-df = pd.read_csv("https://storage.googleapis.com/name-popularity/data.csv")
+DATA_URL = "https://storage.googleapis.com/name-popularity/data.csv"
+DB_PATH = os.environ.get("NAMES_DB_PATH", "/app/names.db")
+ETAG_CHECK_INTERVAL_SECONDS = 3600
+
+_db_lock = threading.Lock()
+_last_etag_check = 0.0
 
 app = FastAPI()
 
@@ -10,37 +23,142 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["*"],
-    allow_headers=["*"]
+    allow_headers=["*"],
 )
 
-def get_name_info(input_name):
-    name_match = df[df["name"] == input_name]
-    name_sum = int(name_match["birthcount"].sum())
-    formatted_name_sum = '{:,}'.format(name_sum)
-    top_year = int(name_match[name_match["birthcount"] == name_match["birthcount"].max()]["year"])
 
-    male_year = name_match[name_match["gender"] == "M"]["year"].tolist()
-    male_count = name_match[name_match["gender"] == "M"]["birthcount"].tolist()
-    female_year = name_match[name_match["gender"] == "F"]["year"].tolist()
-    female_count = name_match[name_match["gender"] == "F"]["birthcount"].tolist()
+def _get_remote_etag() -> str:
+    try:
+        resp = requests.head(DATA_URL, timeout=5)
+        if resp.ok:
+            return (resp.headers.get("ETag") or resp.headers.get("Last-Modified") or "").strip()
+    except requests.RequestException:
+        pass
+    return ""
 
-    result = {
+
+def _get_stored_etag(db_path: str) -> str:
+    if not os.path.exists(db_path):
+        return ""
+    try:
+        conn = sqlite3.connect(db_path)
+        cur = conn.cursor()
+        row = cur.execute("SELECT value FROM meta WHERE key = 'etag'").fetchone()
+        conn.close()
+        return row[0] if row else ""
+    except sqlite3.Error:
+        return ""
+
+
+def build_db(db_path: str = DB_PATH):
+    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+    tmp_path = f"{db_path}.tmp"
+    if os.path.exists(tmp_path):
+        os.remove(tmp_path)
+
+    resp = requests.get(DATA_URL, timeout=60)
+    resp.raise_for_status()
+    etag = (resp.headers.get("ETag") or resp.headers.get("Last-Modified") or "").strip()
+
+    conn = sqlite3.connect(tmp_path)
+    cur = conn.cursor()
+    cur.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+    cur.execute("INSERT INTO meta VALUES ('etag', ?)", (etag,))
+    cur.execute("CREATE TABLE names (name TEXT, gender TEXT, birthcount INTEGER, year INTEGER)")
+
+    reader = csv.reader(io.StringIO(resp.text))
+    next(reader, None)
+    cur.executemany(
+        "INSERT INTO names VALUES (?, ?, ?, ?)",
+        (
+            (r[0].strip(), r[1].strip(), int(r[2]), int(r[3]))
+            for r in reader
+            if len(r) >= 4 and r[2].strip().isdigit() and r[3].strip().isdigit()
+        ),
+    )
+    cur.execute("CREATE INDEX idx_name ON names(name)")
+    conn.commit()
+    conn.close()
+
+    os.replace(tmp_path, db_path)
+
+
+def ensure_db(force: bool = False):
+    global _last_etag_check
+    now = time.monotonic()
+
+    if force or not os.path.exists(DB_PATH):
+        with _db_lock:
+            if force or not os.path.exists(DB_PATH):
+                build_db(DB_PATH)
+                _last_etag_check = now
+        return
+
+    if (now - _last_etag_check) >= ETAG_CHECK_INTERVAL_SECONDS:
+        _last_etag_check = now
+        remote_etag = _get_remote_etag()
+        stored_etag = _get_stored_etag(DB_PATH)
+        if remote_etag and stored_etag and remote_etag != stored_etag:
+            with _db_lock:
+                build_db(DB_PATH)
+
+
+def get_name_info(input_name: str):
+    ensure_db()
+    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+    cur = conn.cursor()
+    rows = cur.execute(
+        "SELECT gender, birthcount, year FROM names WHERE name = ? ORDER BY year",
+        (input_name,),
+    ).fetchall()
+    conn.close()
+
+    if not rows:
+        return None
+
+    name_sum = 0
+    year_totals = defaultdict(int)
+    male_year = []
+    male_count = []
+    female_year = []
+    female_count = []
+
+    for gender, count, year in rows:
+        name_sum += count
+        year_totals[year] += count
+        if gender == "M":
+            male_year.append(year)
+            male_count.append(count)
+        elif gender == "F":
+            female_year.append(year)
+            female_count.append(count)
+
+    top_year = max(year_totals.keys(), key=lambda y: (year_totals[y], y))
+
+    return {
         "input_name": input_name,
         "name_sum": name_sum,
-        "formatted_name_sum": formatted_name_sum,
-        "top_year": top_year,
+        "formatted_name_sum": f"{name_sum:,}",
+        "top_year": int(top_year),
         "male_year": male_year,
         "male_count": male_count,
         "female_year": female_year,
         "female_count": female_count,
     }
 
-    return result
-
 
 @app.post("/")
 async def get_name_popularity(request: Request):
-    request_json = await request.json()
-    input_name = request_json.get("name", "Kristopher").title()
+    try:
+        request_json = await request.json()
+    except Exception:
+        request_json = {}
+
+    raw_name = request_json.get("name", "Kristopher") if isinstance(request_json, dict) else "Kristopher"
+    input_name = str(raw_name).strip().title() or "Kristopher"
+
     result = get_name_info(input_name)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No data found for {input_name}")
+
     return result

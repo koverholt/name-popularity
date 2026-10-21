@@ -77,8 +77,10 @@ export function InsightsPanel({ insights }: InsightsPanelProps) {
     return <SingleNameInsight insight={insights[0]} />;
   }
 
+  const gridColsClass = insights.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-3';
+
   return (
-    <div className={`grid gap-4 grid-cols-1 md:grid-cols-${insights.length}`}>
+    <div className={`grid gap-4 grid-cols-1 ${gridColsClass}`}>
       {insights.map((insight, index) => (
         <MultiNameInsight key={insight.name} insight={insight} index={index} />
       ))}

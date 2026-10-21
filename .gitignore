@@ -1,4 +1,10 @@
 .DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.db
+*.db.tmp
 
 # Data pipeline working files
 data/*.zip

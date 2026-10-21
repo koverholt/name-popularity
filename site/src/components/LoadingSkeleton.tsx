@@ -24,7 +24,7 @@ export function ChartSkeleton() {
       <div className="bg-white border border-gray-200 rounded-lg p-4 h-[400px] flex items-end gap-1">
         {/* Fake bar chart */}
         {Array.from({ length: 40 }).map((_, i) => {
-          const height = 20 + Math.sin(i * 0.3) * 30 + Math.random() * 20;
+          const height = 35 + Math.sin(i * 0.3) * 25 + Math.cos(i * 1.3) * 15;
           return (
             <div
               key={i}

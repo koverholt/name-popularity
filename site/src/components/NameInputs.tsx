@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { NameInput } from './NameInput';
 
 function toTitleCase(str: string): string {
@@ -16,11 +16,6 @@ export function NameInputs({ initialNames, onSearch }: NameInputsProps) {
   const [names, setNames] = useState<string[]>(
     initialNames.length > 0 ? initialNames : ['']
   );
-
-  // Sync with initialNames when it changes (e.g., browser back/forward)
-  useEffect(() => {
-    setNames(initialNames.length > 0 ? initialNames : ['']);
-  }, [initialNames]);
 
   const updateName = (index: number, value: string) => {
     const newNames = [...names];
@@ -45,13 +40,12 @@ export function NameInputs({ initialNames, onSearch }: NameInputsProps) {
     e.preventDefault();
     const validNames = names
       .filter((n) => n.trim().length > 0)
-      .map(toTitleCase);
+      .map((n) => toTitleCase(n.trim()));
     if (validNames.length > 0) {
-      // Update local state with Title Cased names
       setNames(validNames);
-      // Update URL
       const url = new URL(window.location.href);
       url.searchParams.set('names', validNames.join(','));
+      url.searchParams.delete('name');
       window.history.pushState({}, '', url.toString());
       onSearch(validNames);
     }
